@@ -23,3 +23,6 @@ user-exports/
 
 # Small original lesson media belong to the curriculum, unlike OBS recordings.
 !assets/video/*.mp4
+
+# Bản checkout lồng của công cụ hosting, không phải mã nguồn
+.sites-checkout/

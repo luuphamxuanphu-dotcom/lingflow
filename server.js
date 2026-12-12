@@ -107,6 +107,10 @@ const attemptWindow = 10 * 60 * 1000;
 setInterval(() => {
   for (const [key, entry] of attempts) if (entry.until <= Date.now()) attempts.delete(key);
 }, attemptWindow).unref();
+// Sau proxy (Render, Nginx) mọi yêu cầu đến từ IP của proxy → đọc IP thật từ X-Forwarded-For khi TRUST_PROXY=1.
+const clientAddress = (req) => process.env.TRUST_PROXY === "1"
+  ? String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() || req.socket.remoteAddress
+  : req.socket.remoteAddress;
 const cookie = (token, seconds) => `${cookieName}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${seconds}${process.env.COOKIE_SECURE === "1" ? "; Secure" : ""}`;
 async function discover(channel) {
   if (typeof channel !== "string" || !channel.trim() || channel.length > 300) fail(400,"Thông tin kênh không hợp lệ.");
@@ -136,7 +140,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method === "POST" && ["/api/auth/login","/api/auth/register"].includes(url.pathname)) {
         const data = await body(req);
         if (!data || typeof data !== "object") fail(400,"Thông tin tài khoản không hợp lệ.");
-        const key = req.socket.remoteAddress + url.pathname;
+        const key = clientAddress(req) + url.pathname;
         let limit = attempts.get(key);
         if (!limit || limit.until <= Date.now()) {
           limit = {count:0,until:Date.now()+attemptWindow};
@@ -250,5 +254,15 @@ const server = http.createServer(async (req, res) => {
 });
 
 state = await loadState();
+// Khởi tạo admin từ biến môi trường khi chưa có admin nào (dùng cho host có ổ đĩa tạm như Render Free:
+// mỗi lần khởi động lại CSDL trống, admin vẫn đăng nhập được). Mật khẩu không bao giờ nằm trong mã.
+if (process.env.LF_ADMIN_EMAIL && process.env.LF_ADMIN_PASSWORD && !shared.accounts().some((a) => a.role === "admin")) {
+  try {
+    const admin = await shared.create({ name: process.env.LF_ADMIN_NAME || "Quản trị viên", email: process.env.LF_ADMIN_EMAIL, password: process.env.LF_ADMIN_PASSWORD }, "admin");
+    console.log(`Đã khởi tạo admin #${admin.id} từ biến môi trường.`);
+  } catch (error) {
+    console.error(`Không khởi tạo được admin: ${error.message}`);
+  }
+}
 const host = process.env.HOST || "127.0.0.1";
 server.listen(port, host, () => console.log(`LinguaFlow: http://${host}:${server.address().port}`));

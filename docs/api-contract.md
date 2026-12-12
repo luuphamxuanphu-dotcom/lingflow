@@ -43,3 +43,9 @@ Thêm `$env:LF_ROLE="teacher"` để tạo giảng viên. Mật khẩu không n�
 - `catalog(id=1, data JSON)`, `coursework(id=1, data JSON)` — vẫn là blob JSON, ghi trong `BEGIN IMMEDIATE`; chưa tách bảng quan hệ.
 
 Migration chỉ thêm cột/bảng, không xóa dữ liệu (có test mở CSDL cũ). Sao lưu: dừng server rồi chép `local-data/shared.sqlite`.
+
+## Triển khai lên Render (gói Free)
+
+`render.yaml` ở thư mục gốc là Blueprint: Node 24, `npm start`, `HOST=0.0.0.0`, cookie `Secure`, `TRUST_PROXY=1` (giới hạn đăng nhập theo IP thật). Khi tạo Blueprint, điền `LF_ADMIN_EMAIL` và `LF_ADMIN_PASSWORD` (≥ 10 ký tự): server tự tạo admin này lúc khởi động nếu chưa có admin.
+
+Giới hạn gói Free: ngủ sau 15 phút không truy cập (lần mở đầu chờ khoảng 1 phút); ổ đĩa tạm nên CSDL SQLite (tài khoản ngoài admin, bài giao, bài nộp) **mất** khi deploy lại, khởi động lại hoặc ngủ. Muốn giữ dữ liệu: gói trả phí có Persistent Disk (bỏ chú thích `disk`, đặt `VIDEO_DATA_DIR=/var/data`), hoặc chuyển dữ liệu sang CSDL ngoài (chưa làm). Đọc kênh YouTube cần Python 3, có thể không có trên Render.

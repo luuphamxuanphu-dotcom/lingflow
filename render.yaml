@@ -1,0 +1,33 @@
+# Render Blueprint cho LinguaFlow (web + API trong server.js).
+# Tạo: Render Dashboard → New → Blueprint → chọn repo này. Điền LF_ADMIN_EMAIL / LF_ADMIN_PASSWORD khi được hỏi.
+# Gói Free: ổ đĩa tạm → CSDL SQLite bị xóa khi deploy lại, khởi động lại hoặc ngủ (15 phút không truy cập).
+# Admin được tạo lại tự động từ biến môi trường; tài khoản/bài nộp khác sẽ mất. Muốn giữ dữ liệu: nâng gói có Persistent Disk
+# rồi bỏ chú thích khối "disk" và đặt VIDEO_DATA_DIR=/var/data.
+services:
+  - type: web
+    name: lingflow
+    runtime: node
+    plan: free
+    buildCommand: npm install --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: HOST
+        value: 0.0.0.0
+      - key: COOKIE_SECURE
+        value: "1"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: VIDEO_DATA_DIR
+        value: ./local-data
+      - key: LF_ADMIN_EMAIL
+        sync: false
+      - key: LF_ADMIN_PASSWORD
+        sync: false
+    # disk:
+    #   name: lingflow-data
+    #   mountPath: /var/data
+    #   sizeGB: 1

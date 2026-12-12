@@ -2,7 +2,7 @@
 LF.views = LF.views || {};
 
 LF.views.dashboard = (function () {
-  const { esc, fmt, clamp, levelFromXp, last7 } = LF.util;
+  const { esc, fmt, clamp, levelFromXp, xpToNext, XP_PER_LEVEL, last7 } = LF.util;
 
   const dateLine = () => {
     const d = new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
@@ -17,8 +17,10 @@ LF.views.dashboard = (function () {
 
   function statCards(p) {
     const level = levelFromXp(p.xp);
-    const levelPct = Math.round(((p.xp % 400) / 400) * 100);
+    const levelPct = Math.round(((p.xp % XP_PER_LEVEL) / XP_PER_LEVEL) * 100);
     const done = p.stats.pathDone || 0;
+    const hasAccuracy = typeof p.stats.accuracy === "number";
+    const quizCount = (p.official && p.official.quizCount) || 0;
     return `
       <div class="card card-pad stat-card">
         <div class="stat-card-top">
@@ -28,7 +30,7 @@ LF.views.dashboard = (function () {
         <b class="stat-big" data-count="${p.xp}">0</b>
         <span class="stat-label">Tổng XP tích luỹ</span>
         <div class="progress sm mt-12"><span style="width:${levelPct}%"></span></div>
-        <span class="stat-foot">${400 - (p.xp % 400)} XP tới cấp ${level + 1}</span>
+        <span class="stat-foot">${xpToNext(p.xp)} XP tới cấp ${level + 1}</span>
       </div>
       <div class="card card-pad stat-card">
         <div class="stat-card-top">
@@ -46,8 +48,8 @@ LF.views.dashboard = (function () {
           <span class="pill pill-violet">Từ vựng</span>
         </div>
         <b class="stat-big" data-count="${p.stats.words}">0</b>
-        <span class="stat-label">Từ đã ghi nhận</span>
-        <div class="stat-inline mt-12"><span>${LF.icon("plus")}12 tuần này</span><span class="muted">Sổ tay của bạn</span></div>
+        <span class="stat-label">Thẻ từ đã nhớ (SRS)</span>
+        <div class="stat-inline mt-12"><span class="muted">${(p.savedWords || []).length} từ trong sổ tay</span></div>
         <span class="stat-foot">${done} bài trong lộ trình đã xong</span>
       </div>
       <div class="card card-pad stat-card">
@@ -55,13 +57,13 @@ LF.views.dashboard = (function () {
           <span class="icon-tile sun">${LF.icon("chart")}</span>
           <span class="pill pill-sun">Chính xác</span>
         </div>
-        <b class="stat-big"><span data-count="${p.stats.accuracy}">0</span><small>%</small></b>
-        <span class="stat-label">Độ chính xác trung bình</span>
-        <div class="mini-spark" aria-hidden="true">
-          ${[38, 52, 45, 63, 58, 74, 82].map(v => `<i style="height:${v}%"></i>`).join("")}
-        </div>
-        <span class="stat-foot">Dựa trên ${p.stats.lessons} hoạt động gần nhất</span>
-      </div>`;
+        ${hasAccuracy
+          ? `<b class="stat-big"><span data-count="${p.stats.accuracy}">0</span><small>%</small></b>`
+          : `<b class="stat-big">—</b>`}
+        <span class="stat-label">Điểm quiz trung bình</span>
+        <span class="stat-foot">${hasAccuracy ? `Trung bình ${quizCount} bài quiz đã nộp` : "Chưa đủ dữ liệu: hãy nộp một bài quiz"}</span>
+      </div>
+      <p class="metrics-source muted tiny" style="grid-column:1/-1">${LF.icon("info")} ${esc(LF.store.metricsSource())}. XP = 10 × thẻ đã nhớ + 25 × quiz + 15 × ngày chuỗi + XP lượt luyện; chuỗi tính theo ngày có hoạt động (giờ máy của bạn).</p>`;
   }
 
   function continueCard(profile, p) {
@@ -176,20 +178,18 @@ LF.views.dashboard = (function () {
   }
 
   function skillsCard(p) {
+    // Đếm số lượt luyện thật theo kỹ năng; không phải điểm năng lực.
     const s = p.stats;
-    const readScore = clamp(48 + s.read * 14, 20, 96);
-    const listenScore = clamp(42 + s.listen * 13, 20, 95);
-    const speakScore = clamp(30 + s.speak * 18, 12, 96);
-    const writeScore = clamp(30 + s.write * 16, 12, 94);
-    const vocabScore = Math.round(clamp(45 + s.words / 4, 25, 95));
     const labels = ["Nghe", "Nói", "Đọc", "Viết", "Từ vựng"];
-    const values = [listenScore, speakScore, readScore, writeScore, vocabScore];
+    const counts = [s.listen || 0, s.speak || 0, s.read || 0, s.write || 0, s.words || 0];
+    const max = Math.max(1, ...counts);
+    const values = counts.map(v => Math.round((v / max) * 100));
     return `
       <section class="card card-pad skill-card">
         <div class="section-head">
           <div>
             <h3 class="section-title">Bản đồ kỹ năng</h3>
-            <p class="section-sub">Cập nhật từ hoạt động của bạn.</p>
+            <p class="section-sub">Số lượt luyện theo kỹ năng (Từ vựng = thẻ đã nhớ), không phải điểm năng lực.</p>
           </div>
         </div>
         <div class="skill-radar">${LF.ui.radar(labels, values)}</div>
@@ -198,7 +198,7 @@ LF.views.dashboard = (function () {
             <div class="skill-item">
               <span>${l}</span>
               <div class="progress xs"><span style="width:${values[i]}%"></span></div>
-              <b>${values[i]}</b>
+              <b>${counts[i]}</b>
             </div>`).join("")}
         </div>
         <a class="link small mt-16" href="#/path">Luyện kỹ năng còn yếu ${LF.icon("arrow-right")}</a>
@@ -207,16 +207,16 @@ LF.views.dashboard = (function () {
 
   function leaderCard(profile, p) {
     const rows = LF.data.leaderboard.map(r => r.you
-      ? Object.assign({}, r, { name: profile.name, xp: p.xp })
+      ? Object.assign({}, r, { name: profile.name, xp: p.xp, streak: p.streak })
       : r).sort((a, b) => b.xp - a.xp);
     return `
       <section class="card card-pad leader-card">
         <div class="section-head">
           <div>
             <h3 class="section-title">Nhóm học tuần này</h3>
-            <p class="section-sub">So sánh nhẹ để giữ động lực.</p>
+            <p class="section-sub">Các bạn khác là dữ liệu minh hoạ; chỉ dòng của bạn là số thật.</p>
           </div>
-          <span class="pill pill-ghost pill-sm">${LF.icon("users")} 5 bạn</span>
+          <span class="pill pill-ghost pill-sm">Dữ liệu demo</span>
         </div>
         <div class="leader-list">
           ${rows.map((r, i) => `

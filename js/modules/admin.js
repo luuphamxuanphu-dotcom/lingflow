@@ -21,6 +21,7 @@ import {
   confirmAction,
 } from "../ui.js";
 import { contentSources } from "./content-sources.js";
+import { sharedBackend } from "../services/shared-backend.js";
 const roles = [
     { id: "student", name: "Sinh viên" },
     { id: "teacher", name: "Giảng viên" },
@@ -51,7 +52,9 @@ export async function renderAdmin(page, ctx) {
         entities.reduce((s, k) => s + db[k].length, 0),
         "Chủ đề, bộ từ, thẻ, nghe, quiz",
         "▤",
-      )}${stat("Lượt quiz", db.quizResults.length, "Đã hoàn thành", "✓")}${stat("Bài đã nộp", db.submissions.length, `${db.submissions.filter((s) => s.status === "pending").length} đang chờ chấm`, "▧")}</div><div class="dashboard-grid"><section class="card"><div class="card-head"><h2>Hoạt động toàn hệ thống</h2><span class="badge gray">7 ngày</span></div>${chart(db.progressLogs)}<h2 class="mt">Học liệu theo loại</h2><div class="table-wrap"><table><thead><tr><th>Loại</th><th>Tổng số</th><th>Hoạt động</th><th>Lưu trữ</th></tr></thead><tbody>${entities.map((k, i) => `<tr><td>${["Chủ đề", "Bộ từ", "Flashcard", "Bài nghe", "Quiz"][i]}</td><td>${db[k].length}</td><td>${db[k].filter((x) => x.status === "active").length}</td><td>${db[k].filter((x) => x.status === "archived").length}</td></tr>`).join("")}</tbody></table></div></section><aside class="stack"><section class="card"><h2>Phân bố vai trò</h2>${roles.map((r) => `<div class="task row between"><span>${r.name}</span><strong>${db.users.filter((u) => u.role === r.id).length}</strong></div>`).join("")}</section><section class="card"><h2>Mô hình lưu dữ liệu</h2><p>Mock API + LocalStorage. Thay đổi được lưu trên thiết bị hiện tại.</p><p class="small">Không có máy chủ xác thực hoặc đồng bộ giữa các thiết bị.</p>${link("admin-config", "Cấu hình học tập")}</section></aside></div>`;
+      )}${stat("Lượt quiz", db.quizResults.length, "Đã hoàn thành", "✓")}${stat("Bài đã nộp", db.submissions.length, `${db.submissions.filter((s) => s.status === "pending").length} đang chờ chấm`, "▧")}</div><div class="dashboard-grid"><section class="card"><div class="card-head"><h2>Hoạt động toàn hệ thống</h2><span class="badge gray">7 ngày</span></div>${chart(db.progressLogs)}<h2 class="mt">Học liệu theo loại</h2><div class="table-wrap"><table><thead><tr><th>Loại</th><th>Tổng số</th><th>Hoạt động</th><th>Lưu trữ</th></tr></thead><tbody>${entities.map((k, i) => `<tr><td>${["Chủ đề", "Bộ từ", "Flashcard", "Bài nghe", "Quiz"][i]}</td><td>${db[k].length}</td><td>${db[k].filter((x) => x.status === "active").length}</td><td>${db[k].filter((x) => x.status === "archived").length}</td></tr>`).join("")}</tbody></table></div></section><aside class="stack"><section class="card"><h2>Phân bố vai trò</h2>${roles.map((r) => `<div class="task row between"><span>${r.name}</span><strong>${db.users.filter((u) => u.role === r.id).length}</strong></div>`).join("")}</section><section class="card"><h2>Mô hình lưu dữ liệu</h2>${sharedBackend
+        ? `<p>Chế độ máy chủ: tài khoản, phiên đăng nhập, bài giao và bài nộp lưu trong SQLite của <code>server.js</code>.</p><p class="small">Tiến độ tự học (thẻ, quiz, nhật ký) vẫn lưu trên trình duyệt này.</p>`
+        : `<p>Mock API + LocalStorage. Thay đổi được lưu trên thiết bị hiện tại.</p><p class="small">Không có máy chủ xác thực hoặc đồng bộ giữa các thiết bị. Chạy <code>npm start</code> để dùng chế độ máy chủ.</p>`}${link("admin-config", "Cấu hình học tập")}</section></aside></div>`;
   } else if (page === "admin-user-management") {
     root.innerHTML =
       heading(
@@ -111,6 +114,11 @@ export async function renderAdmin(page, ctx) {
             'required maxlength="120"',
           ) +
           `<div class="grid two">${select("role", "Vai trò", roles, row.role)}${select("level", "Cấp độ", levels, row.level)}</div>` +
+          // Chế độ máy chủ: tài khoản mới cần mật khẩu tạm (băm ở server). Chế độ demo không dùng mật khẩu.
+          (sharedBackend && !row.id
+            ? field("password", "Mật khẩu tạm thời (10–200 ký tự)", "", "password", 'required minlength="10" maxlength="200" autocomplete="new-password"') +
+              `<p class="small">Gửi mật khẩu này cho người dùng qua kênh riêng; không gửi kèm email tài khoản.</p>`
+            : "") +
           select(
             "status",
             "Trạng thái",
@@ -132,6 +140,7 @@ export async function renderAdmin(page, ctx) {
           )
             throw Error("Email này đã tồn tại.");
           validateAdmin(row, data);
+          if (!sharedBackend) delete data.password;
           await api.save("users", { id: row.id, ...data });
           toast("Đã lưu người dùng.");
           await refresh();

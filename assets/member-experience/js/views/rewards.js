@@ -151,16 +151,16 @@ LF.views.rewards = (function () {
   }
 
   function leaderHTML(profile, p) {
-    const rows = LF.data.leaderboard.map(r => r.you ? Object.assign({}, r, { name: profile.name, xp: p.xp }) : r)
+    const rows = LF.data.leaderboard.map(r => r.you ? Object.assign({}, r, { name: profile.name, xp: p.xp, streak: p.streak }) : r)
       .sort((a, b) => b.xp - a.xp);
     return `
       <section class="card card-pad reward-leader">
         <div class="section-head">
           <div>
             <h3 class="section-title">Bảng xếp hạng thân thiện</h3>
-            <p class="section-sub">So sánh để vui, không để tạo áp lực.</p>
+            <p class="section-sub">Các bạn khác là dữ liệu minh hoạ; chỉ dòng của bạn là số thật.</p>
           </div>
-          <span class="pill pill-ghost pill-sm">Tuần này</span>
+          <span class="pill pill-ghost pill-sm">Dữ liệu demo</span>
         </div>
         <div class="leader-list">
           ${rows.map((r, i) => `

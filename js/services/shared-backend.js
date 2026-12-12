@@ -32,6 +32,12 @@ export async function courseApi(local) {
   return {
     ...local, snapshot,
     async save(entity,values) {
+      // Tài khoản do server quản lý (chỉ admin): ghi qua /api/admin/users rồi tải lại ảnh chụp.
+      if(entity==="users") {
+        await request("admin/users",values);
+        shared=await request("coursework");
+        return;
+      }
       if(!tables.has(entity)) return local.save(entity,values);
       shared=await request("coursework",{operations:[{entity,values}]});
     },

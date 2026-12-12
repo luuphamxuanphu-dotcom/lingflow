@@ -70,8 +70,11 @@ LF.util = (function () {
     }
     return Math.max(0, Math.round((1 - dp[s1.length][s2.length] / Math.max(s1.length, s2.length)) * 100));
   };
-  const levelFromXp = (xp) => Math.max(1, Math.floor(xp / 400) + 1);
-  return { $, $$, esc, fmt, clamp, todayKey, dateKey, initials, last7, greeting, countUp, similarity, levelFromXp };
+  // Cùng cỡ cấp với js/components/gamify.js (250 XP/cấp) để hai khu hiển thị cùng cấp.
+  const XP_PER_LEVEL = 250;
+  const levelFromXp = (xp) => Math.max(1, Math.floor(xp / XP_PER_LEVEL) + 1);
+  const xpToNext = (xp) => XP_PER_LEVEL - (xp % XP_PER_LEVEL);
+  return { $, $$, esc, fmt, clamp, todayKey, dateKey, initials, last7, greeting, countUp, similarity, levelFromXp, xpToNext, XP_PER_LEVEL };
 })();
 
 /* ================================= Store ================================= */
@@ -79,19 +82,24 @@ LF.store = (function () {
   const KEY = `linguaflow.member.v1:${window.LF_MEMBER_USER_ID || "anonymous"}`;
   let state = { profile: null, progress: null };
 
+  // Phiên bản 2: hồ sơ mới bắt đầu từ 0 — không còn số mẫu 1.320 XP / 12 ngày / 126 từ.
+  // XP, chuỗi, số từ và độ chính xác được ghi đè bằng syncOfficial() từ progressLogs.
+  const METRICS_VERSION = 2;
   const seedProgress = (profile) => ({
-    xp: 1320,
-    coins: 240,
-    streak: 12,
-    bestStreak: 18,
+    metricsVersion: METRICS_VERSION,
+    xp: 0,
+    coins: 0,
+    streak: 0,
+    bestStreak: 0,
     dailyGoal: LF.data.goalXpFor(profile.minutes || 20),
-    dailyXp: 22,
-    week: [45, 60, 0, 70, 35, 80, 22],
+    dailyXp: 0,
+    week: [0, 0, 0, 0, 0, 0, 0],
     stats: {
-      lessons: 8, listen: 3, speak: 0, read: 2, write: 0, chat: 1, night: 0,
+      lessons: 0, listen: 0, speak: 0, read: 0, write: 0, chat: 0, night: 0,
       todayListen: 0, todaySpeak: 0, todayRead: 0, todayChat: 0, todayWrite: 0,
-      words: 126, accuracy: 82, minutes: 96, pathDone: 4
+      words: 0, accuracy: null, minutes: 0, pathDone: 0
     },
+    official: null,
     claimed: [],
     owned: [],
     sound: true,
@@ -101,7 +109,7 @@ LF.store = (function () {
     mistakes: [],
     cards: {},
     savedWords: [],
-    dictRecent: ["serendipity", "itinerary", "deadline"],
+    dictRecent: [],
     focusMinutes: 0,
     toolStats: { pron: 0, flash: 0, exam: 0, grammar: 0, focus: 0 },
     writingDrafts: {},
@@ -150,6 +158,31 @@ LF.store = (function () {
     }
   };
 
+  // Hồ sơ cũ (v1) được tạo với số mẫu cố định. Trừ đúng phần mẫu, giữ phần học thật,
+  // và lưu bản sao nguyên trạng vào khóa ".backup-v1" để có thể khôi phục.
+  const SEED_V1 = { xp: 1320, coins: 240, lessons: 8, listen: 3, read: 2, chat: 1, words: 126, minutes: 96, pathDone: 4 };
+  const migrateProgress = (raw, progress) => {
+    if (!progress || progress.metricsVersion >= METRICS_VERSION) return progress;
+    try {
+      if (!localStorage.getItem(KEY + ".backup-v1")) localStorage.setItem(KEY + ".backup-v1", raw);
+    } catch (e) { /* hết dung lượng: vẫn nâng cấp, số chính thức lấy từ progressLogs */ }
+    const less = (value, seed) => Math.max(0, (Number(value) || 0) - seed);
+    progress.xp = less(progress.xp, SEED_V1.xp);
+    progress.coins = less(progress.coins, SEED_V1.coins);
+    ["lessons", "listen", "read", "chat", "words", "minutes", "pathDone"].forEach(k => {
+      progress.stats[k] = less(progress.stats[k], SEED_V1[k]);
+    });
+    progress.stats.accuracy = null;
+    // Không tách được XP thật khỏi mẫu trong biểu đồ tuần cũ → đặt lại về 0.
+    progress.week = [0, 0, 0, 0, 0, 0, 0];
+    progress.dailyXp = 0;
+    progress.streak = 0;
+    progress.bestStreak = 0;
+    progress.official = null;
+    progress.metricsVersion = METRICS_VERSION;
+    return progress;
+  };
+
   const load = () => {
     try {
       const raw = localStorage.getItem(KEY);
@@ -157,18 +190,44 @@ LF.store = (function () {
         const parsed = JSON.parse(raw);
         if (parsed && parsed.profile) {
           state.profile = parsed.profile;
-          state.progress = parsed.progress || seedProgress(parsed.profile);
+          state.progress = migrateProgress(raw, parsed.progress) || seedProgress(parsed.profile);
           const seeded = seedProgress(state.profile);
           ["readNotifs", "planShifted", "mistakes", "cards", "savedWords", "dictRecent", "focusMinutes", "toolStats", "writingDrafts", "writingHistory"].forEach(k => {
             if (state.progress[k] === undefined) state.progress[k] = seeded[k];
           });
           if (!state.profile.theme) state.profile.theme = "system";
           if (!state.profile.plan) state.profile.plan = "free";
+          save();
         }
       }
     } catch (e) { /* private mode / file restrictions */ }
     applyTheme();
     ensureToday();
+    if (window.LF.official) syncOfficial(window.LF.official, { silent: true });
+  };
+
+  /* Nhận số liệu chính thức (tính từ progressLogs/cardReviews/quizResults trong linguaflow.db.v1)
+     do js/learning/member-progress.js gửi sang. Khu tự học chỉ hiển thị, không tự tính lại. */
+  const syncOfficial = (m, opts) => {
+    const p = state.progress;
+    if (!p || !m) return false;
+    p.xp = m.xp;
+    p.streak = m.streak;
+    p.bestStreak = Math.max(m.bestStreak || 0, m.streak || 0);
+    p.stats.words = m.learned;
+    p.stats.accuracy = m.quizAccuracy;
+    p.official = { syncedAt: new Date().toISOString(), quizCount: m.quizCount, practiceCount: m.practiceCount, activityCount: m.activityCount };
+    save();
+    if (!(opts && opts.silent) && LF.shell) LF.shell.refresh();
+    return true;
+  };
+
+  // Nhãn nguồn số liệu để giao diện nói rõ con số đến từ đâu.
+  const metricsSource = () => {
+    const p = state.progress;
+    return p && p.official
+      ? "Đồng bộ với Tổng quan (nhật ký học trên trình duyệt này)"
+      : "Chưa đồng bộ với Tổng quan — chỉ tính trong khu tự học";
   };
 
   const save = () => {
@@ -233,6 +292,12 @@ LF.store = (function () {
     return { levelUp: LF.util.levelFromXp(p.xp) > beforeLevel, level: LF.util.levelFromXp(p.xp) };
   };
 
+  // Báo cho cầu nối ghi một progressLog; eventId giúp chống ghi trùng khi sự kiện phát lại.
+  const emitCompleted = (kind, xp) => {
+    const eventId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    window.dispatchEvent(new CustomEvent("linguaflow:member-completed", { detail: { kind, xp: Number(xp) || 0, eventId } }));
+  };
+
   const finishActivity = (kind, xp, coins) => {
     const p = state.progress;
     if (!p) return;
@@ -244,7 +309,7 @@ LF.store = (function () {
     p.stats.pathDone = Math.min(13, (p.stats.pathDone || 0) + 1);
     const res = addXp(xp, { coins: coins || 0 });
     save();
-    window.dispatchEvent(new CustomEvent("linguaflow:member-completed", { detail: kind }));
+    emitCompleted(kind, xp);
     return res || { levelUp: false };
   };
 
@@ -297,7 +362,7 @@ LF.store = (function () {
     if (typeof p.stats[tk] === "number") p.stats[tk] += 1;
     addXp(xp, { coins: coins || 0 });
     save();
-    window.dispatchEvent(new CustomEvent("linguaflow:member-completed", { detail: kind }));
+    emitCompleted(kind, xp);
   };
 
   const saveMistake = (item) => {
@@ -483,7 +548,7 @@ LF.store = (function () {
     load, save, applyTheme, getProfile, getProgress, createProfile, updateProfile,
     finishPlacement, resetAll, addXp, finishActivity, claimMission, buyItem, toggleSetting,
     setTheme, logTool, saveMistake, removeMistake, deferMistake, addDictRecent, markNotif, markAllNotifs, updateCards,
-    saveWord, removeWord, shiftPlan, addFocusMinutes, seedProgress,
+    saveWord, removeWord, shiftPlan, addFocusMinutes, seedProgress, syncOfficial, metricsSource,
     getWritingDraft, saveWritingDraft, clearWritingDraft, getWritingHistory, saveWritingAttempt, deleteWritingAttempt
   };
 })();
@@ -1145,6 +1210,18 @@ function openLumi() {
     ]
   });
 }
+
+// Số liệu chính thức đến sau khi Mock API khởi động (bất đồng bộ) hoặc sau mỗi lượt luyện.
+// Chỉ vẽ lại các màn chỉ-đọc để không làm mất bài đang làm hoặc ô nhập đang sửa.
+const OFFICIAL_SAFE_ROUTES = ["", "dashboard", "profile", "rewards", "path"];
+window.addEventListener("linguaflow:official-metrics", (event) => {
+  if (document.documentElement.dataset.memberAccess !== "allowed" || !LF.store.getProgress()) return;
+  const sig = (p) => [p.xp, p.streak, p.bestStreak, p.stats.words, p.stats.accuracy].join("|");
+  const before = sig(LF.store.getProgress());
+  LF.store.syncOfficial(event.detail);
+  const typing = document.activeElement && document.activeElement.matches("input, textarea, select");
+  if (before !== sig(LF.store.getProgress()) && OFFICIAL_SAFE_ROUTES.includes(LF.router.parse()) && !typing) LF.router.render();
+});
 
 window.addEventListener("DOMContentLoaded", () => {
   if (document.documentElement.dataset.memberAccess !== "allowed") return;

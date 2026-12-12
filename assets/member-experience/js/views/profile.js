@@ -2,7 +2,7 @@
 LF.views = LF.views || {};
 
 LF.views.profile = (function () {
-  const { esc, fmt, levelFromXp } = LF.util;
+  const { esc, fmt, levelFromXp, xpToNext } = LF.util;
 
   function joinedLabel(iso) {
     const d = new Date(iso);
@@ -33,8 +33,9 @@ LF.views.profile = (function () {
         <div class="profile-stats">
           <div><b>${fmt(p.xp)}</b><span>XP tích luỹ</span></div>
           <div><b>${p.streak}</b><span>ngày chuỗi</span></div>
-          <div><b>${fmt(p.stats.words)}</b><span>từ vựng</span></div>
+          <div><b>${fmt(p.stats.words)}</b><span>thẻ từ đã nhớ</span></div>
         </div>
+        <p class="metrics-source muted tiny">${LF.icon("info")} ${esc(LF.store.metricsSource())} — cùng số với màn Tổng quan.</p>
         <div class="profile-hero-actions">
           <button class="btn btn-outline btn-sm" data-edit-name>${LF.icon("edit")} Đổi tên</button>
           <a class="btn btn-ghost btn-sm" href="#/placement">${LF.icon("rotate")} Kiểm tra lại trình độ</a>
@@ -183,7 +184,7 @@ LF.views.profile = (function () {
           </div>
           <div class="setting-row">
             <span class="icon-tile warm">${LF.icon("bolt")}</span>
-            <div class="grow"><b>Cấp ${levelFromXp(p.xp)} · ${fmt(p.xp)} XP</b><span>${400 - (p.xp % 400)} XP nữa để lên cấp tiếp theo.</span></div>
+            <div class="grow"><b>Cấp ${levelFromXp(p.xp)} · ${fmt(p.xp)} XP</b><span>${xpToNext(p.xp)} XP nữa để lên cấp tiếp theo.</span></div>
             <span class="pill pill-primary pill-sm">${LF.icon("award")} ${fmt(p.xp)} XP</span>
           </div>
         </div>

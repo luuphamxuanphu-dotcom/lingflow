@@ -207,6 +207,56 @@ export function makePlan(db, id) {
   };
 }
 
+/** Định nghĩa XP dùng chung cho Tổng quan và khu tự học (một nguồn sự thật).
+ * XP = 10 × thẻ đã nhớ + 25 × quiz đã nộp + 15 × ngày trong chuỗi hiện tại
+ *      + XP ghi trên từng lượt luyện khu tự học (progressLogs.source = "member-practice").
+ * Chỉ là chỉ số động lực trong bản mô phỏng, không phải điểm chính thức. */
+export const XP_RULES = Object.freeze({ card: 10, quiz: 25, streakDay: 15, practiceCap: 200 });
+
+// Chuỗi dài nhất trong tập ngày "YYYY-MM-DD" (giờ địa phương của trình duyệt).
+export function longestStreak(dayKeys) {
+  const days = [...new Set(dayKeys)].filter(Boolean).sort();
+  let best = 0, run = 0, prev = null;
+  for (const key of days) {
+    const cur = new Date(`${key}T00:00:00`);
+    run = prev && Math.round((cur - prev) / 86400000) === 1 ? run + 1 : 1;
+    best = Math.max(best, run);
+    prev = cur;
+  }
+  return best;
+}
+
+export function learnerMetrics(db, studentId, now = new Date()) {
+  const s = studentOverview(db, studentId, now);
+  const quizzes = s.results.filter((r) => r.status === "completed");
+  const practice = s.logs.filter(
+    (l) => l.source === "member-practice" && l.status === "completed",
+  );
+  // Giới hạn XP mỗi lượt để dữ liệu lỗi/sửa tay không thổi phồng tổng.
+  const practiceXp = practice.reduce(
+    (sum, l) => sum + Math.min(XP_RULES.practiceCap, Math.max(0, Number(l.xp) || 0)),
+    0,
+  );
+  const xp =
+    s.learned * XP_RULES.card +
+    quizzes.length * XP_RULES.quiz +
+    s.streak * XP_RULES.streakDay +
+    practiceXp;
+  return {
+    xp,
+    streak: s.streak,
+    bestStreak: longestStreak(s.logs.map((l) => l.date)),
+    learned: s.learned,
+    quizCount: quizzes.length,
+    // Điểm quiz lưu theo thang 10 → đổi sang %; null khi chưa có quiz.
+    quizAccuracy: s.average === null ? null : Math.round(s.average * 10),
+    practiceCount: practice.length,
+    practiceXp,
+    activityCount: s.logs.length,
+    today: now.toLocaleDateString("en-CA"),
+  };
+}
+
 // Mỗi loại hoạt động chỉ mở một bước, kể cả khi sinh viên luyện nhiều lần.
 export function startingChecklist(db, studentId) {
   const finished = new Set(

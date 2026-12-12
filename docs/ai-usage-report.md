@@ -446,3 +446,7 @@ Claude tìm được nguyên nhân số liệu lệch: khu tự học tạo số
 ### Prompt 119 · Quản trị tài khoản ở chế độ máy chủ
 
 Claude thêm API quản trị tài khoản (tạo GV/admin, khóa, đổi vai trò, nhật ký), migration SQLite có đánh số, script `npm run create-admin`, và nối màn Người dùng của admin với API khi chạy `npm start`. Test 204/204; thử thật trong trình duyệt và qua HTTP với dữ liệu tạm. Xem [Prompt 119](prompts-log.md#prompt-119) và `docs/api-contract.md`.
+
+### Prompt 120 · Đẩy mã lên GitHub, chuẩn bị Render
+
+Theo yêu cầu, Claude đẩy toàn bộ dự án (trừ dữ liệu cục bộ và metadata hosting) vào repo công khai `luuphamxuanphu-dotcom/lingflow`, sửa lỗi build Pages do thư mục checkout lồng, và thêm `render.yaml` + tự tạo admin từ biến môi trường để triển khai backend trên Render Free. Pages đã cập nhật; Render chờ người dùng tạo tài khoản. Xem [Prompt 120](prompts-log.md#prompt-120).

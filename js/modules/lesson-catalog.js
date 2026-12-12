@@ -136,8 +136,9 @@ export function mountLessonCatalog(host, { db }) {
     results.innerHTML = skeleton();
     note.textContent = "Đang tải danh sách bài học…";
     results.setAttribute("aria-busy", "true");
-    // requestAnimationFrame: vẽ skeleton trước rồi mới dựng danh sách.
-    requestAnimationFrame(() => {
+    // setTimeout 0: trả quyền cho trình duyệt vẽ skeleton trước rồi mới dựng danh sách
+    // (không dùng requestAnimationFrame vì tab ẩn sẽ không chạy, trang kẹt ở "đang tải").
+    setTimeout(() => {
       try {
         if (demoState === "loading") return;
         if (demoState === "error") throw new Error("Không đọc được dữ liệu mẫu (trạng thái lỗi trình diễn).");
@@ -150,7 +151,7 @@ export function mountLessonCatalog(host, { db }) {
         results.innerHTML = stateBox("error", "Không tải được bài học", esc(error.message),
           `<button type="button" class="ds-btn ds-btn-primary" data-retry>Thử lại</button>`);
       }
-    });
+    }, 0);
   }
 
   // Một bộ lắng nghe cho cả trang (event delegation) thay vì gắn vào từng nút.
